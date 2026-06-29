@@ -57,10 +57,11 @@ from ij.gui import (OvalRoi, Roi, TextRoi, Overlay,
 from ij.io import FileSaver
 from java.awt import (Color, Font, GridLayout, BorderLayout, FlowLayout,
                       Dimension, Insets)
-from java.awt.event import ActionListener
+from java.awt.event import ActionListener, MouseAdapter
 from java.lang import Double as JDouble
 from javax.swing import (JDialog, JPanel, JToggleButton, JButton, JLabel,
-                         JCheckBox, JOptionPane, BorderFactory, SwingConstants)
+                         JCheckBox, JOptionPane, BorderFactory, SwingConstants,
+                         SwingUtilities)
 import os, math, sys
 
 # -- CONFIG --------------------------------------------------------------------
@@ -257,6 +258,13 @@ def show_well_selector():
     buttons    = [[None]  * NUM_COLS for _ in range(NUM_ROWS)]
     result     = [None]       # set to selected-set on OK, or stays None on Cancel
     dialog_ref = [None]       # filled once the JDialog is created below
+    grid_ref   = [None]       # the button grid panel, filled once it is built below
+
+    # Drag-paint state. A click-and-drag paints every well it sweeps over to a single
+    # mode decided when the drag starts (the opposite of the well first pressed), so you
+    # can drag to select a whole block, or drag again over them to clear it.
+    drag_active = [False]
+    drag_paint  = [True]      # True = mark selected, False = clear, while dragging
 
     # --- apply state to a collection of (r,c) pairs -------------------------
     def _set_wells(pairs, state):
@@ -266,15 +274,41 @@ def show_well_selector():
                 buttons[r][c].setSelected(state)
                 buttons[r][c].setBackground(SEL_COLOR if state else UNSEL_COLOR)
 
-    # --- toggle listener: one instance per button ---------------------------
-    class ToggleListener(ActionListener):
+    # --- map a point (in some button's coords) to the well under it ---------
+    def _well_at(src, x, y):
+        grid = grid_ref[0]
+        if grid is None:
+            return None
+        pt = SwingUtilities.convertPoint(src, x, y, grid)
+        for r in range(NUM_ROWS):
+            for c in range(NUM_COLS):
+                b = buttons[r][c]
+                if b is not None and b.getBounds().contains(pt):
+                    return (r, c)
+        return None
+
+    # --- click + drag listener: one instance per button --------------------
+    # Selection is driven entirely from the mouse so a drag can sweep many wells.
+    # JToggleButton flips its own model on release; we re-assert our state in
+    # mouseReleased so the model can never drift out of sync with `selected`.
+    class WellMouseListener(MouseAdapter):
         def __init__(self, r, c):
             self._r = r
             self._c = c
-        def actionPerformed(self, event):
-            btn = event.getSource()
-            selected[self._r][self._c] = btn.isSelected()
-            btn.setBackground(SEL_COLOR if btn.isSelected() else UNSEL_COLOR)
+        def mousePressed(self, event):
+            drag_active[0] = True
+            drag_paint[0]  = not selected[self._r][self._c]
+            _set_wells([(self._r, self._c)], drag_paint[0])
+        def mouseDragged(self, event):
+            if not drag_active[0]:
+                return
+            cell = _well_at(event.getComponent(), event.getX(), event.getY())
+            if cell is not None and selected[cell[0]][cell[1]] != drag_paint[0]:
+                _set_wells([cell], drag_paint[0])
+        def mouseReleased(self, event):
+            drag_active[0] = False
+            # undo any self-toggle the button model applied on release
+            _set_wells([(self._r, self._c)], selected[self._r][self._c])
 
     # --- preset listeners ---------------------------------------------------
     class SelectAllListener(ActionListener):
@@ -377,7 +411,8 @@ def show_well_selector():
     content.setLayout(BorderLayout(4, 4))
 
     instr = JLabel(
-        "<html>Click wells that are <b>visible and usable</b> in your image"
+        "<html>Click wells that are <b>visible and usable</b> in your image,"
+        " or <b>click and drag</b> to sweep across many at once"
         "  (cyan = selected).  Use presets below for common patterns."
         "  Click OK when done.</html>"
     )
@@ -387,6 +422,7 @@ def show_well_selector():
     # 9 rows (header + 8 data) x 13 cols (header + 12 data)
     grid_panel = JPanel(GridLayout(NUM_ROWS + 1, NUM_COLS + 1, 2, 2))
     grid_panel.setBorder(BorderFactory.createEmptyBorder(2, 10, 2, 10))
+    grid_ref[0] = grid_panel   # so drag handlers can map cursor -> well
 
     # top-left corner cell
     grid_panel.add(JLabel(""))
@@ -410,7 +446,9 @@ def show_well_selector():
             btn.setFont(BTN_FONT)
             btn.setMargin(Insets(0, 0, 0, 0))
             btn.setOpaque(True)   # required on macOS for background to show
-            btn.addActionListener(ToggleListener(r, c))
+            ml = WellMouseListener(r, c)
+            btn.addMouseListener(ml)         # press / release
+            btn.addMouseMotionListener(ml)   # drag
             buttons[r][c] = btn
             grid_panel.add(btn)
 
