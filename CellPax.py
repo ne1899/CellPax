@@ -64,6 +64,13 @@ from javax.swing import (JDialog, JPanel, JToggleButton, JButton, JLabel,
                          SwingUtilities)
 import os, math, sys
 
+
+def _log(msg):
+    """Print progress to the console instead of _log(), which forces the
+    ImageJ Log window to the front on every call."""
+    print(msg)
+
+
 # -- CONFIG --------------------------------------------------------------------
 # All plate geometry follows the SBS/ANSI 96-well standard (mm).
 # To adapt to 384-well plates change only the values in this block:
@@ -560,11 +567,11 @@ def auto_detect_plate(imp):
         aspect = float(b.width) / max(b.height, 1)
         if abs(aspect - DETECT_ASPECT_RATIO) <= DETECT_ASPECT_TOLERANCE:
             tag = " (inverted)" if inverted else ""
-            IJ.log("  Auto-detect%s: bbox x=%d y=%d w=%d h=%d  aspect=%.3f"
+            _log("  Auto-detect%s: bbox x=%d y=%d w=%d h=%d  aspect=%.3f"
                    % (tag, b.x, b.y, b.width, b.height, aspect))
             return (b.x, b.y, b.width, b.height)
         else:
-            IJ.log("  Auto-detect%s: aspect %.3f outside tolerance -- skipping."
+            _log("  Auto-detect%s: aspect %.3f outside tolerance -- skipping."
                    % (" (inverted)" if inverted else "", aspect))
 
     return None
@@ -605,7 +612,7 @@ def manual_detect_plate(imp):
 
     ref1_lbl = well_label(r1, c1)
     ref2_lbl = well_label(r2, c2)
-    IJ.log("  Reference wells derived from selection: %s (top-left), %s (bottom-right)"
+    _log("  Reference wells derived from selection: %s (top-left), %s (bottom-right)"
            % (ref1_lbl, ref2_lbl))
 
     IJ.setTool("point")
@@ -642,7 +649,7 @@ def manual_detect_plate(imp):
     py2 = b2.y
     imp.setRoi(None)
 
-    IJ.log("  %s=(%d,%d)  %s=(%d,%d)" % (ref1_lbl, px1, py1, ref2_lbl, px2, py2))
+    _log("  %s=(%d,%d)  %s=(%d,%d)" % (ref1_lbl, px1, py1, ref2_lbl, px2, py2))
     return (r1, c1, px1, py1, r2, c2, px2, py2, selected_wells)
 
 
@@ -770,7 +777,7 @@ def process_image(imp, out_dir, det_mode, roi_frac, meas_order,
         title = imp.getTitle()
         base  = title.rsplit(".", 1)[0] if "." in title else title
 
-    IJ.log("WellPlateQuant -- Processing: " + base)
+    _log("WellPlateQuant -- Processing: " + base)
 
     # -- Step 1: Plate detection / registration ----------------------------
     well_centers = None
@@ -811,11 +818,11 @@ def process_image(imp, out_dir, det_mode, roi_frac, meas_order,
             if dlg.wasOKed():
                 well_centers = compute_centers_from_box(px, py, pw, ph)
                 if meas_region == "reference_box":
-                    IJ.log("  Note: 'reference_box' has no effect in auto mode -- measuring all 96.")
+                    _log("  Note: 'reference_box' has no effect in auto mode -- measuring all 96.")
             else:
                 det_mode = "manual"
         else:
-            IJ.log("  Auto-detection found no plate -- switching to manual mode.")
+            _log("  Auto-detection found no plate -- switching to manual mode.")
             IJ.showMessage("WellPlateQuant",
                            "Automatic plate detection failed for:\n" + base +
                            "\n\nYou will be asked to select wells and click reference points.")
@@ -825,7 +832,7 @@ def process_image(imp, out_dir, det_mode, roi_frac, meas_order,
         IJ.showStatus("WellPlateQuant: manual plate registration...")
         pts = manual_detect_plate(imp)
         if pts is None:
-            IJ.log("  Manual registration cancelled -- skipping: " + base)
+            _log("  Manual registration cancelled -- skipping: " + base)
             return
         ref_r1, ref_c1, px1, py1, ref_r2, ref_c2, px2, py2, _sel = pts
         well_centers = compute_centers_from_two_refs(ref_r1, ref_c1, px1, py1,
@@ -845,7 +852,7 @@ def process_image(imp, out_dir, det_mode, roi_frac, meas_order,
     dy_row  = math.sqrt((c10[0]-c00[0])**2 + (c10[1]-c00[1])**2)
     spacing = (dx_col + dy_row) / 2.0
     radius  = roi_frac * spacing / 2.0
-    IJ.log("  Pixel pitch: col=%.1f px  row=%.1f px | ROI radius=%.1f px  (frac=%.2f)"
+    _log("  Pixel pitch: col=%.1f px  row=%.1f px | ROI radius=%.1f px  (frac=%.2f)"
            % (dx_col, dy_row, radius, roi_frac))
 
     # -- Step 3: Populate ROI Manager --------------------------------------
@@ -886,7 +893,7 @@ def process_image(imp, out_dir, det_mode, roi_frac, meas_order,
         imp.updateAndDraw()
 
         if confirm.wasCanceled():
-            IJ.log("  Measurement cancelled by user for: " + base)
+            _log("  Measurement cancelled by user for: " + base)
             return
 
     # -- Step 5: Measure ---------------------------------------------------
@@ -912,7 +919,7 @@ def process_image(imp, out_dir, det_mode, roi_frac, meas_order,
     imp_work.close()
 
     n_measured = len(csv_rows)
-    IJ.log("  Measured %d wells." % n_measured)
+    _log("  Measured %d wells." % n_measured)
 
     # -- Step 6: Fiji ResultsTable -----------------------------------------
     rt = ResultsTable()
@@ -932,7 +939,7 @@ def process_image(imp, out_dir, det_mode, roi_frac, meas_order,
         fh.write("Image,Well,Mean\n")
         for rd in csv_rows:
             fh.write("%s,%s,%.6f\n" % (base, rd["well"], rd["mean"]))
-    IJ.log("  CSV  -> " + csv_path)
+    _log("  CSV  -> " + csv_path)
 
     # -- Step 8: Save overlay TIFF -----------------------------------------
     if do_overlay:
@@ -943,18 +950,18 @@ def process_image(imp, out_dir, det_mode, roi_frac, meas_order,
             ok = FileSaver(flat).saveAsTiff(overlay_path)
             flat.close()
             if ok:
-                IJ.log("  TIF  -> " + overlay_path)
+                _log("  TIF  -> " + overlay_path)
             else:
-                IJ.log("  WARNING: overlay save failed -> " + overlay_path)
+                _log("  WARNING: overlay save failed -> " + overlay_path)
         else:
-            IJ.log("  WARNING: flatten() returned null, overlay not saved.")
+            _log("  WARNING: flatten() returned null, overlay not saved.")
 
     # Leave overlay visible on the image for instant inspection
     imp.setOverlay(grid_overlay)
     imp.updateAndDraw()
 
     IJ.showStatus("WellPlateQuant: done  -  " + base)
-    IJ.log("WellPlateQuant -- Done: " + base)
+    _log("WellPlateQuant -- Done: " + base)
 
 
 # ==============================================================================
@@ -973,19 +980,19 @@ _meas_region  = str(measure_region)
 
 if os.path.isdir(_input):
     # -- Batch mode ----------------------------------------------------------
-    IJ.log("WellPlateQuant: Batch mode  -  " + _input)
+    _log("WellPlateQuant: Batch mode  -  " + _input)
     files = sorted([f for f in os.listdir(_input)
                     if f.lower().endswith(IMAGE_EXTENSIONS)])
     if not files:
         IJ.error("WellPlateQuant", "No supported image files found in:\n" + _input)
         sys.exit()
 
-    IJ.log("  Found %d image(s)." % len(files))
+    _log("  Found %d image(s)." % len(files))
     for fname in files:
         fpath = os.path.join(_input, fname)
         imp   = IJ.openImage(fpath)
         if imp is None:
-            IJ.log("  Cannot open: " + fname + "  -  skipped.")
+            _log("  Cannot open: " + fname + "  -  skipped.")
             continue
         imp.show()
         eff_out = _outdir if _outdir else _input
@@ -993,7 +1000,7 @@ if os.path.isdir(_input):
                       _confirm, _overlay, _meas_region)
         imp.close()
 
-    IJ.log("WellPlateQuant: Batch complete.")
+    _log("WellPlateQuant: Batch complete.")
 
 else:
     # -- Single-image mode ---------------------------------------------------
