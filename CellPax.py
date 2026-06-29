@@ -897,6 +897,11 @@ def process_image(imp, out_dir, det_mode, roi_frac, meas_order,
             return
 
     # -- Step 5: Measure ---------------------------------------------------
+    # Clear any active selection first: clicking/scrolling an entry in the ROI
+    # Manager makes that oval the image's active ROI, and Duplicator().run()
+    # would then crop to it -- shrinking imp_work to a single well so every
+    # full-image well centre falls outside it and reads back NaN.
+    imp.deleteRoi()
     # 32-bit duplicate so measurements are bit-depth-agnostic.
     # For RGB images the 32-bit conversion uses luminance weighting.
     imp_work = Duplicator().run(imp)
